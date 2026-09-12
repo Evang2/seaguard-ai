@@ -984,7 +984,7 @@ Recommended local tools:
 Clone the repository:
 
 ```bash
-git clone <your-repository-url>
+git clone https://github.com/Evang2/seaguard-ai
 cd seaguard-ai
 ```
 
