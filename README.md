@@ -1,11 +1,11 @@
-
 # SeaGuard AI
 
-> **AI-assisted maritime intelligence platform for AIS vessel monitoring, anomaly detection, investigation prioritization, collision-risk analysis, historical playback, and continuous operational processing.**
+> **AI-assisted maritime intelligence platform for AIS vessel monitoring, explainable anomaly detection, hybrid investigation prioritization, CPA/TCPA collision intelligence, historical playback, and continuous operational processing.**
 
-**Status:** Active / ongoing development  
-**Current state:** SeaGuard v1 operational platform completed through Milestone 10  
-**Next:** live AIS simulation, then behaviour and route intelligence
+**Status:** Active development  
+**Current platform:** Milestones 0–10 complete  
+**Live AIS replay simulator:** Complete  
+**Next milestone:** Milestone 11 — Behaviour & Route Intelligence
 
 ---
 
@@ -13,120 +13,175 @@
 
 SeaGuard AI is a full-stack maritime intelligence platform built around **Automatic Identification System (AIS)** vessel data.
 
-The project started with a simple question:
+The project is designed to turn raw vessel-position observations into structured, explainable operational intelligence rather than simply displaying ships on a map.
 
-> How can raw vessel-position data be turned into useful, explainable maritime intelligence rather than just dots on a map?
+SeaGuard combines:
 
-SeaGuard processes AIS observations through several analytical layers:
+- AIS validation and normalization
+- Vessel trajectory and movement feature engineering
+- Deterministic rule-based anomaly detection
+- Unsupervised machine-learning anomaly scoring with Isolation Forest
+- Hybrid rule + ML investigation prioritization
+- CPA/TCPA collision intelligence
+- PostgreSQL/PostGIS persistence
+- FastAPI REST API
+- React + TypeScript + Leaflet operational dashboard
+- Current vs Historical operational semantics
+- Historical playback
+- Continuous file ingestion
+- Accelerated historical AIS replay for live-like demonstrations
 
-```text
-AIS observations
-      │
-      ▼
-validation + normalization
-      │
-      ▼
-trajectory / movement engineering
-      │
-      ├──────────────► deterministic anomaly detection
-      │
-      ├──────────────► Isolation Forest anomaly scoring
-      │
-      └──────────────► CPA/TCPA collision analysis
-      │
-      ▼
-hybrid investigation priority
-      │
-      ▼
-PostgreSQL / PostGIS persistence
-      │
-      ▼
-FastAPI operational API
-      │
-      ▼
-React + TypeScript dashboard
-      │
-      ├────────► CURRENT operational view
-      │
-      └────────► HISTORICAL playback
-```
-
-SeaGuard is designed to answer questions such as:
-
-- Which vessels are behaving abnormally?
-- Is the behaviour unusual according to deterministic maritime rules, machine learning, or both?
-- Which observations deserve investigation first?
-- Are two vessels on potentially dangerous trajectories?
-- What happened at a specific historical point in time?
-- What is happening in the latest active AIS state?
-- Can newly arriving AIS data automatically trigger the complete analytics pipeline?
-
-The project is intentionally built as a **software system**, not only as an ML notebook or proof-of-concept model.
+The current architecture is a **modular monolith**: one backend application with clearly separated AIS, ingestion, ML, risk, collision, API, and persistence modules.
 
 ---
 
-# Key Features
+## System Architecture
 
-## Continuous AIS ingestion
+![SeaGuard AI System Architecture](docs/seaguard-ai-system-architecture.png)
 
-SeaGuard includes an operational file-ingestion pipeline built around an incoming AIS directory.
+```text
+Historical AIS CSV
+        │
+        ├───────────────► Live AIS Replay Simulator
+        │                   ├─ timestamp remapping
+        │                   ├─ accelerated delivery
+        │                   └─ synthetic MMSI isolation (990...)
+        │
+        ▼
+data/incoming/
+        │
+        ▼
+DirectoryAISWatcher
+        │
+        ├─ file-stability checks
+        ├─ SHA-256 content identity
+        └─ persistent import-job registry
+        │
+        ▼
+process_discovered_file()
+        │
+        ▼
+import_clean_ais_csv()
+        │
+        ▼
+PostgreSQL + PostGIS
+        │
+        ├─ vessels
+        ├─ ais_messages
+        ├─ anomaly_alerts
+        ├─ risk_assessments
+        ├─ collision_encounters
+        └─ import_jobs
+        │
+        ▼
+run_live_analytics()
+        │
+        ├─ trajectory context + feature engineering
+        ├─ deterministic anomaly detection
+        ├─ Isolation Forest scoring
+        ├─ hybrid investigation priority
+        └─ CPA/TCPA collision analysis
+        │
+        ▼
+Operational Time Model
+        │
+        ├─ CURRENT    → AIS watermark - 15 minutes
+        └─ HISTORICAL → playback / retained evidence
+        │
+        ▼
+FastAPI REST API
+        │
+        ▼
+React + TypeScript + Leaflet Dashboard
+```
+
+---
+
+# Core Capabilities
+
+## 1. Continuous AIS Ingestion
+
+SeaGuard watches an incoming directory for new AIS CSV files and processes them automatically.
 
 ```text
 data/incoming/
-      │
-      ▼
-directory watcher
-      │
-      ▼
-file stability check
-      │
-      ▼
+      ↓
+DirectoryAISWatcher
+      ↓
+file-stability check
+      ↓
 SHA-256 content identity
-      │
-      ▼
-import-job registry
-      │
-      ▼
-AIS validation / persistence
-      │
-      ▼
+      ↓
+ImportJob registry
+      ↓
+AIS import
+      ↓
 automatic analytics
 ```
 
-The ingestion system supports:
+The ingestion workflow provides:
 
-- automatic CSV discovery;
-- file-stability detection before reading;
-- SHA-256 hashing;
-- duplicate-content protection;
-- import-job tracking;
-- `pending`, `completed`, and `failed` states;
-- retry-safe processing;
-- idempotent ingestion behaviour;
-- post-import analytics orchestration.
+- Automatic CSV discovery
+- Stability checks before reading files
+- SHA-256 content hashing
+- Duplicate-content protection
+- Persistent import-job tracking
+- Retry-safe processing
+- Import state tracking
+- Idempotent ingestion behaviour
+- Automatic post-import analytics
 
-A successful AIS import and successful analytics execution are intentionally treated as **separate operational outcomes**.
+A successful AIS import and successful analytics execution are deliberately treated as separate outcomes.
 
-If AIS data is imported successfully but an analytics stage fails, the imported AIS data is not rolled back. This keeps ingestion resilient and makes secondary analytical failures observable rather than destructive.
+If analytics fails after valid AIS data has already been persisted, the import is retained rather than rolled back.
 
 ---
 
-## AIS validation and trajectory engineering
+## 2. AIS Validation and Persistence
 
-The AIS pipeline validates and normalizes vessel observations including:
+The importer validates core AIS fields including:
 
-- MMSI;
-- timestamps;
-- latitude;
-- longitude;
-- speed over ground (SOG);
-- course over ground (COG);
-- heading;
-- navigation status.
+- MMSI
+- Timestamp
+- Latitude
+- Longitude
+- SOG
+- COG
+- Heading
+- Navigation status
+- Vessel metadata when available
 
-Movement features are derived from consecutive reports **per vessel**, preventing one vessel's observations from contaminating another vessel's trajectory calculations.
+MMSIs are normalized as nine-digit identifiers.
 
-Derived features include:
+AIS observations are persisted in PostgreSQL, with positions stored as **PostGIS geography points using SRID 4326**.
+
+Important persisted entities:
+
+```text
+vessels
+ais_messages
+anomaly_alerts
+risk_assessments
+collision_encounters
+import_jobs
+```
+
+AIS-message identity is protected at the database level using:
+
+```text
+vessel_id
+timestamp
+latitude
+longitude
+```
+
+---
+
+## 3. Trajectory & Movement Feature Engineering
+
+SeaGuard reconstructs movement features from consecutive AIS observations **per vessel**.
+
+Current derived features include:
 
 ```text
 elapsed_seconds
@@ -142,54 +197,52 @@ turn_rate_degrees_per_minute
 nonpositive_time_interval
 ```
 
-Circular angles are handled correctly.
+Circular course and heading changes are handled correctly.
 
 For example:
 
 ```text
-359° → 1°
+359° → 1° = 2°
 ```
 
-is interpreted as a:
+rather than:
 
 ```text
-2°
+358°
 ```
 
-change rather than `358°`.
-
-This is important for course-change and heading-change detection.
+This feature layer is shared by both deterministic anomaly detection and ML scoring.
 
 ---
 
-# Deterministic Maritime Anomaly Detection
+## 4. Explainable Rule-Based Anomaly Detection
 
-SeaGuard contains a rule-based anomaly engine for explainable maritime behaviour detection.
+SeaGuard currently persists seven rule-based anomaly types.
 
-Current anomaly categories include:
+| Anomaly | Purpose |
+|---|---|
+| `reporting_gap` | Detect unusually long reporting intervals |
+| `position_jump` | Detect physically implausible movement |
+| `speed_mismatch` | Compare reported SOG with calculated movement speed |
+| `rapid_course_change` | Detect large course changes while moving |
+| `rapid_heading_change` | Detect large heading changes while moving |
+| `extreme_acceleration` | Detect extreme speed change over short intervals |
+| `nonpositive_interval` | Detect invalid or non-positive chronological intervals |
 
-- reporting gaps;
-- position jumps;
-- reported/calculated speed mismatch;
-- rapid course changes;
-- rapid heading changes;
-- extreme acceleration or deceleration;
-- non-positive time intervals;
-- suspicious turns.
-
-Representative thresholds include approximately:
+Representative default thresholds include:
 
 ```text
-reporting gap               > 15 minutes
-position-jump implied speed > 60 knots
-speed disagreement          > 15 knots
-course change               > 90°
-heading change              > 90°
+Reporting gap               > 15 minutes
+Position-jump implied speed > 60 knots
+Speed disagreement          > 15 knots
+Course change               > 90°
+Heading change              > 90°
+Maximum turn interval       = 10 minutes
+Minimum turn speed          = 3 knots
+Extreme acceleration        > 8 knots/minute
 ```
 
-Additional acceleration and turning conditions are also applied.
-
-Each persisted anomaly contains explainable evidence such as:
+Each alert stores explainable evidence such as:
 
 ```text
 anomaly_type
@@ -200,99 +253,53 @@ threshold
 message
 ```
 
-This keeps rule-based alerts understandable to an operator instead of returning only opaque scores.
+The objective is to provide an operator with interpretable evidence rather than an opaque alert.
 
 ---
 
-# Machine-Learning Anomaly Detection
+## 5. Isolation Forest ML Anomaly Detection
 
-SeaGuard uses **scikit-learn Isolation Forest** as its current unsupervised ML detector.
+SeaGuard uses **scikit-learn Isolation Forest** for unsupervised movement-anomaly scoring.
 
-The feature set is based on vessel movement behaviour, including:
+The model operates on engineered AIS behaviour features such as:
 
-- SOG;
-- reporting gap;
-- distance travelled;
-- calculated speed;
-- speed disagreement;
-- course change;
-- heading change;
-- absolute acceleration;
-- turn rate.
+- SOG
+- Reporting gap
+- Travelled distance
+- Calculated speed
+- Speed disagreement
+- Course change
+- Heading change
+- Acceleration
+- Turn rate
 
-Missing values are handled with median imputation.
+The live pipeline does **not** retrain the model on every small incoming file.
 
-The ML layer produces an anomaly score and anomaly classification.
-
-## Important interpretation
-
-The Isolation Forest output is **not treated as a probability that a vessel is dangerous**.
-
-It is an **anomaly score**.
-
-A more extreme score means that an observation is more unusual relative to the reference AIS population. It does not mean:
-
-> “There is an X% probability that this vessel is dangerous.”
-
-SeaGuard preserves that distinction throughout the application.
-
----
-
-# Stable Live ML Baseline
-
-SeaGuard does **not** retrain Isolation Forest on every small incoming AIS file.
-
-That would make live scores unstable and statistically meaningless.
-
-Instead, the current v1 design is:
+Instead, SeaGuard builds a stable reference baseline from the dense historical recording and uses that detector to score newly ingested observations.
 
 ```text
-historical reference recording
-          │
-          ▼
-derive trajectory features
-          │
-          ▼
-fit Isolation Forest
-          │
-          ▼
-calibrate hybrid percentile distribution
-          │
-          ▼
-cache detector + assessor
-          │
-          └───────────────┐
-                          │
-new AIS observations     │
-          │               │
-          ▼               │
-derive features           │
-          │               │
-          ▼               │
-score using existing model
-          │
-          ▼
-hybrid assessment
+Historical reference recording
+        ↓
+Feature engineering
+        ↓
+Fit Isolation Forest
+        ↓
+Calibrate percentile distribution
+        ↓
+Cache detector + assessor
+        ↓
+Score new incoming AIS
 ```
 
-New observations are therefore scored against a **stable reference population**.
-
-For v1 this provides a practical balance between:
-
-- stability;
-- determinism;
-- simplicity;
-- performance.
-
-A later ML version will persist trained model artifacts and explicit model metadata.
+The ML score represents **statistical unusualness**, not the probability that a vessel is dangerous.
 
 ---
 
-# Hybrid Investigation Priority
+## 6. Hybrid Investigation Priority
 
-Rule-based evidence and ML evidence are combined into a hybrid investigation layer.
+SeaGuard combines deterministic rule evidence with ML evidence into an explainable investigation-priority layer.
 
-Current investigation levels are:
+Current levels:
 
 ```text
 low
@@ -301,7 +308,7 @@ high
 critical
 ```
 
-Persisted hybrid assessments include information such as:
+Persisted hybrid assessments include:
 
 ```text
 ml_anomaly_score
@@ -314,86 +321,46 @@ risk_reasons
 assessment_version
 ```
 
-The current assessment version is:
+Current assessment version:
 
 ```text
 hybrid-v1
 ```
 
-## Detector agreement
+`detector_agreement` records whether both the deterministic rules and the ML detector identified elevated evidence.
 
-SeaGuard records whether both analytical approaches agree:
-
-```text
-rule evidence
-     +
-ML anomaly evidence
-     ↓
-detector agreement
-```
-
-This allows operators to distinguish observations where:
-
-- rules identified a maritime condition;
-- ML found unusual statistical behaviour;
-- both methods independently identified evidence.
-
-## Investigation priority, not probability
-
-The hybrid risk level is deliberately described as **investigation priority**.
-
-It is not presented as:
-
-- probability of criminal behaviour;
-- probability of danger;
-- certainty that a vessel is behaving incorrectly.
-
-That distinction is important for explainability and responsible use.
+The resulting level is an **investigation priority**, not a probability of danger, wrongdoing, or collision.
 
 ---
 
-# CPA / TCPA Collision Intelligence
+## 7. CPA / TCPA Collision Intelligence
 
-SeaGuard includes a collision-analysis subsystem based on relative vessel motion.
+SeaGuard includes a vessel-to-vessel collision-analysis subsystem based on relative motion.
 
 It calculates:
 
-- current vessel separation;
-- **CPA — Closest Point of Approach**;
-- **TCPA — Time to Closest Point of Approach**;
-- relative speed;
-- closing speed;
-- bearing;
-- collision investigation priority;
-- explanatory reasons.
+- Current separation
+- CPA — Closest Point of Approach
+- TCPA — Time to Closest Point of Approach
+- Relative speed
+- Closing speed
+- Relative bearing
+- Collision priority
+- Explanatory reasons
 
-The collision subsystem is structured around components such as:
+The collision subsystem includes dedicated modules for:
 
 ```text
 collision/
-├── geometry.py
-├── risk.py
 ├── candidates.py
+├── current.py
 ├── engine.py
+├── geometry.py
 ├── persistence.py
-└── current.py
+└── risk.py
 ```
 
-Candidate vessel pairs are geographically restricted, typically to approximately:
-
-```text
-20 NM
-```
-
-AIS observations are also time-aligned, generally requiring reports to be within approximately:
-
-```text
-5 minutes
-```
-
-of each other.
-
-Collision assessments use levels such as:
+Collision assessments use:
 
 ```text
 low
@@ -402,336 +369,340 @@ high
 critical
 ```
 
-The persisted assessment version is currently:
+Current assessment version:
 
 ```text
 cpa-tcpa-v1
 ```
 
-### Important limitation
+CPA/TCPA is treated as decision-support intelligence.
 
-CPA/TCPA assumes motion based on the available AIS state and is an investigation aid.
+SeaGuard does **not** present it as:
 
-SeaGuard does **not** claim that its collision priority is:
-
-- a collision probability;
-- a COLREGS determination;
-- a substitute for professional navigation systems.
+- Collision probability
+- A COLREGS determination
+- A certified navigational warning
 
 ---
 
-# Automatic Post-Ingestion Analytics
+# Automatic Live Intelligence Pipeline
 
-Milestone 10 completed the automatic intelligence pipeline.
-
-After a successful AIS import, SeaGuard can automatically run:
+After a successful AIS import, SeaGuard runs the live analytics stages in dependency order:
 
 ```text
-new AIS
-  │
-  ▼
-trajectory context
-  │
-  ▼
-deterministic anomaly detection
-  │
-  ▼
+New AIS observations
+        ↓
+Trajectory context
+        ↓
+Rule-based anomaly persistence
+        ↓
 Isolation Forest scoring
-  │
-  ▼
-hybrid investigation assessment
-  │
-  ▼
-CPA/TCPA collision recomputation
-  │
-  ▼
-persistent operational state
+        ↓
+Hybrid-risk persistence
+        ↓
+CPA/TCPA collision snapshot
+        ↓
+Operational API state
 ```
 
-No manual anomaly, ML, hybrid-risk, or collision script is required for the normal ingestion workflow.
+Historical vessel context is loaded when necessary to calculate movement features, while analytics persistence is restricted to newly imported AIS observations where appropriate.
 
-A key design detail is that live anomaly calculations load enough previous vessel history to calculate movement changes correctly.
-
-For example, a newly imported observation cannot determine a reporting gap, acceleration, or position jump without the previous report for that vessel.
-
-SeaGuard therefore:
-
-1. loads the required trajectory context;
-2. calculates features;
-3. runs analytics;
-4. persists analytics only for the newly imported observations.
+This allows continuous ingestion to behave as one operational pipeline rather than a collection of manually executed analysis scripts.
 
 ---
 
 # Current vs Historical Semantics
 
-A major architectural problem solved during Milestone 10 was the difference between:
+A major architectural feature of SeaGuard is the explicit distinction between:
 
 ```text
-latest-ever vessel state
+latest-ever
 ```
 
 and:
 
 ```text
-currently active vessel state
+currently active
 ```
 
-A vessel whose last report was recorded in 2024 can still have that 2024 report as its **latest-ever** database observation.
+## AIS Watermark
 
-That does not make the vessel currently active.
-
-## AIS watermark
-
-SeaGuard therefore defines a global AIS data watermark:
+SeaGuard defines its operational clock from the AIS data itself:
 
 ```text
-watermark = MAX(AIS timestamp in the database)
+watermark = MAX(AISMessage.timestamp)
 ```
 
-For the current v1 operational model:
+Current-mode data uses an active window:
 
 ```text
-active window = 15 minutes
 active cutoff = watermark - 15 minutes
 ```
 
-A vessel is active when:
+This intentionally does **not** rely on:
 
-```text
-its latest observation >= active cutoff
+```python
+datetime.now()
 ```
 
-This intentionally uses the **AIS data timeline**, not the computer's wall clock.
+That design keeps Current mode consistent for:
 
-That makes the architecture compatible with:
-
-- true live AIS;
-- delayed data;
-- simulated data;
-- replayed recordings;
-- historical test feeds.
+- True live AIS
+- Delayed AIS
+- Replayed recordings
+- Synthetic feeds
+- Development/test data
 
 ---
 
-## Current mode
+## Current Mode
 
-The operational dashboard uses the active AIS watermark for:
+Current mode can restrict:
 
-- displayed vessels;
-- moving-vessel counts;
-- current collision encounters;
-- hybrid-risk assessments;
-- anomaly intelligence.
-
-Conceptually:
-
-```text
-CURRENT
-   │
-   ├── active vessels
-   ├── current anomalies
-   ├── current hybrid risk
-   └── current collision encounters
-```
-
-Historical database rows remain persisted.
-
-They are not deleted simply because they are no longer active.
+- Active vessels
+- Current anomaly alerts
+- Current hybrid-risk assessments
+- Current collision encounters
 
 ---
 
-## Historical mode
+## Historical Mode
 
-Historical playback uses a separate state model:
+Historical data remains persisted and can be explored independently through:
 
-```text
-HISTORICAL
-    │
-    ├── historical playback snapshot
-    ├── historical vessel trajectory
-    ├── historical anomalies
-    ├── historical hybrid risk
-    └── historical collision evidence
-```
-
-When playback is active:
-
-- dashboard mode changes to `HISTORICAL`;
-- live polling is paused;
-- playback owns the vessel-map state;
-- historical investigation overlays are restricted to the replay context.
-
-When playback exits, the application returns to the Current operational state.
+- Vessel trajectories
+- Playback snapshots
+- Historical anomalies
+- Historical hybrid risk
+- Historical collision evidence
 
 ---
 
-# Historical AIS Playback
+# Historical Playback
 
-SeaGuard can replay a recorded AIS period as if the platform were observing maritime traffic over time.
-
-Current playback API:
+SeaGuard supports historical playback using:
 
 ```http
 GET /api/v1/playback/bounds
 GET /api/v1/playback/snapshot
 ```
 
-Playback controls include:
+The frontend supports playback controls including:
 
 ```text
-play
-pause
-scrub
+Play
+Pause
+Scrub
 1×
 4×
 16×
 60×
 ```
 
-At the original design's `1×` setting:
+Playback owns the map state while Historical mode is active.
 
-```text
-1 historical minute ≈ 1 real second
-```
+Live polling resumes when the user exits playback.
 
-The snapshot logic uses a tolerance window so vessels with slightly asynchronous AIS reports can remain visible.
-
-## Dense-recording selection
-
-When synthetic/live test observations from 2026 were added to the database, a naive minimum/maximum timestamp query stretched playback from 2024 to 2026.
-
-SeaGuard instead selects the **densest AIS recording day** for historical playback.
-
-The current primary recording is:
-
-```text
-June 14, 2024
-12,334 AIS observations
-212 vessels
-New York Harbor
-```
-
-This keeps historical playback anchored to a meaningful recording even when later test or live observations exist.
+The playback backend is designed to select the dense historical recording rather than allowing later synthetic/live test observations to stretch the playback range.
 
 ---
 
-# Live Operational Dashboard
+# Live AIS Replay Simulator
 
-The React frontend exposes operational status such as:
-
-- latest AIS timestamp;
-- stored vessel count;
-- AIS message count;
-- last refresh;
-- latest import;
-- ingestion state.
-
-The status bar can represent modes such as:
+SeaGuard includes a development and demonstration simulator that replays historical AIS as a timed live-like feed.
 
 ```text
-LIVE
-INGESTING
-OFFLINE
-HISTORICAL
+Historical AIS recording
+        ↓
+Load + sort observations
+        ↓
+Timestamp remapping
+        ↓
+Synthetic MMSI isolation
+        ↓
+Source-time batches
+        ↓
+Atomic CSV writes
+        ↓
+data/incoming/
+        ↓
+Normal SeaGuard watcher
 ```
 
-Current operational data is polled approximately every:
+## Why Synthetic MMSIs?
+
+Replaying historical AIS observations onto a new simulation timeline with the original MMSI can incorrectly connect a simulated track to the vessel's older persisted trajectory.
+
+SeaGuard therefore maps source vessels to deterministic synthetic MMSIs in the:
 
 ```text
-5 seconds
+990...
 ```
 
-Selected-vessel investigation data is also refreshed in live mode.
+range by default.
 
-The implementation includes safeguards against:
+This preserves:
 
-- overlapping requests;
-- stale request races;
-- clearing already-visible investigation data;
-- loading-spinner flicker.
+- Trajectory geometry
+- SOG
+- COG
+- Heading
+- Vessel metadata
+- Relative AIS timing
 
-Abort controllers and request guards are used to preserve a stable investigation experience while new AIS information arrives.
+while isolating the simulation timeline from historical vessel identity.
 
 ---
 
-# Investigation UI
+## Replay Timing
 
-The frontend is designed as an analyst-style dashboard rather than a simple map.
+The simulator preserves AIS timestamp intervals.
+
+Replay speed changes **delivery cadence**, not internal trajectory time deltas.
+
+Default example:
+
+```text
+--speed 60
+--batch-seconds 300
+
+300 source seconds / 60× = ~5 seconds between emitted batches
+```
+
+This prevents accelerated demonstrations from artificially inflating:
+
+- Calculated speed
+- Acceleration
+- Turn rate
+- Reporting-gap calculations
+- CPA/TCPA calculations
+
+Run the simulator:
+
+```bash
+cd backend
+
+uv run python scripts/simulate_live_ais.py \
+  ../data/processed/ais_sample/ais_sample_clean.csv \
+  --speed 60 \
+  --batch-seconds 300
+```
+
+Useful options include:
+
+```text
+--output-dir
+--speed
+--batch-seconds
+--start-at
+--max-batches
+--prefix
+--dry-run
+--preserve-mmsi
+```
+
+`--preserve-mmsi` should only be used when original identity continuity is intentionally desired.
+
+---
+
+# REST API
+
+SeaGuard exposes a FastAPI REST interface.
+
+Interactive documentation is available at:
+
+```text
+/docs
+/redoc
+```
+
+## Implemented Application Endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/` | API metadata |
+| GET | `/api/v1/health` | Application health |
+| GET | `/api/v1/health/database` | PostgreSQL/PostGIS health |
+| GET | `/api/v1/live/status` | Live ingestion and storage status |
+| GET | `/api/v1/vessels` | List/search vessels |
+| GET | `/api/v1/vessels/{mmsi}` | Vessel details |
+| GET | `/api/v1/vessels/{mmsi}/trajectory` | Ordered vessel trajectory |
+| GET | `/api/v1/positions/recent` | Latest position per vessel |
+| GET | `/api/v1/anomalies` | Search anomaly alerts |
+| GET | `/api/v1/risk` | List hybrid-risk assessments |
+| GET | `/api/v1/risk/summary` | Hybrid-risk summary |
+| GET | `/api/v1/risk/{mmsi}` | Vessel risk history |
+| GET | `/api/v1/collisions` | List collision encounters |
+| GET | `/api/v1/collisions/summary` | Collision summary |
+| GET | `/api/v1/collisions/{mmsi}` | Vessel collision encounters |
+| GET | `/api/v1/playback/bounds` | Historical playback range |
+| GET | `/api/v1/playback/snapshot` | Historical fleet snapshot |
+
+Many endpoints expose filters for MMSI, severity/risk level, pagination, time ranges, and Current-mode semantics.
+
+Examples:
+
+```text
+active_only=true
+active_window_minutes=15
+current_only=true
+```
+
+---
+
+# Frontend Dashboard
+
+The frontend is built with:
+
+- React
+- TypeScript
+- Vite
+- Leaflet
 
 Current capabilities include:
 
-## Global hybrid investigation overview
+- Live vessel map
+- Current/Historical mode handling
+- Active vessel state
+- Selected-vessel details
+- Ordered vessel trajectories
+- Anomaly investigation
+- Hybrid-risk overview
+- Detector-agreement information
+- Collision queues
+- Vessel collision history
+- Correlated vessel event timeline
+- Historical playback controls
+- Operational live-status bar
+- Approximately five-second Current-mode polling
 
-- critical count;
-- high count;
-- elevated count;
-- detector-agreement count;
-- priority filtering;
-- ML percentile filtering;
-- detector-agreement filtering;
-- MMSI filtering;
-- paginated investigation queue.
-
-## Selected-vessel investigation
-
-For a selected vessel, SeaGuard can display:
-
-- latest position;
-- trajectory;
-- anomaly alerts;
-- hybrid-risk assessments;
-- risk explanations;
-- collision encounters;
-- correlated event timeline.
-
-## Collision investigation
-
-Collision cards expose:
-
-- vessel A ↔ vessel B;
-- risk level;
-- current separation;
-- CPA;
-- TCPA;
-- closing speed;
-- relative speed.
-
-## Map
-
-The Leaflet map can visualize:
-
-- active vessels;
-- historical playback vessels;
-- selected vessel state;
-- trajectories;
-- anomaly markers;
-- risk markers;
-- collision encounter lines.
+The UI includes request guards and cancellation behaviour to reduce stale-request races and preserve stable selected-vessel state while data refreshes.
 
 ---
 
 # Dataset
 
-The primary historical dataset currently used for development contains approximately:
+The primary historical recording currently used by SeaGuard contains approximately:
 
 ```text
 12,334 AIS observations
 212 vessels
-Recording date: June 14, 2024
+Date: June 14, 2024
 Area: New York Harbor
 ```
 
-The same recording is currently used for several purposes:
+It is used for:
 
-- historical playback;
-- trajectory analysis;
-- deterministic anomaly analysis;
-- Isolation Forest reference/training data;
-- hybrid-risk calibration;
-- collision analysis.
+- AIS cleaning and validation
+- Trajectory analysis
+- Deterministic anomaly detection
+- Isolation Forest reference training
+- Hybrid-risk calibration
+- Collision analysis
+- Historical playback
+- Live replay simulation
 
-Additional synthetic/test vessels have been inserted during continuous-ingestion and live-state development, so total database row counts may vary between development environments.
+Additional test and simulated observations may exist in a development database, so local database counts can differ from the source recording.
 
 ---
 
@@ -741,10 +712,14 @@ Additional synthetic/test vessels have been inserted during continuous-ingestion
 
 - Python 3.12
 - FastAPI
+- Pydantic
+- pydantic-settings
 - SQLAlchemy
 - Alembic
 - PostgreSQL
 - PostGIS
+- GeoAlchemy2
+- psycopg
 - pandas
 - NumPy
 - scikit-learn
@@ -757,450 +732,208 @@ Additional synthetic/test vessels have been inserted during continuous-ingestion
 
 - React
 - TypeScript
+- Vite
 - Leaflet
 - GeoJSON
-- TypeScript compiler
 - oxlint / project lint tooling
 
-## Infrastructure / Workflow
+## Infrastructure & Workflow
 
 - Docker
 - Docker Compose
-- PostgreSQL/PostGIS container
+- PostgreSQL/PostGIS
 - Git
 - GitHub
 - VS Code
 
 ---
 
-# Architecture
-
-SeaGuard currently uses a **modular-monolith architecture**.
-
-```text
-SeaGuard AI
-│
-├── Backend
-│   ├── FastAPI
-│   ├── AIS processing
-│   ├── ingestion
-│   ├── deterministic anomalies
-│   ├── ML
-│   ├── hybrid risk
-│   ├── CPA/TCPA collision engine
-│   ├── playback
-│   └── PostgreSQL/PostGIS persistence
-│
-├── Frontend
-│   ├── React
-│   ├── TypeScript
-│   ├── Leaflet
-│   ├── live operational dashboard
-│   └── historical playback UI
-│
-└── Infrastructure
-    ├── Docker / Compose
-    ├── Alembic
-    ├── pytest
-    ├── Ruff
-    └── GitHub
-```
-
-The project deliberately remains a modular monolith for now.
-
-The goal is to maintain clear module boundaries without introducing distributed-system complexity before it is justified.
-
----
-
 # Repository Structure
-
-The project is organized approximately as follows:
 
 ```text
 seaguard-ai/
 │
 ├── backend/
+│   ├── migrations/
+│   │
+│   ├── scripts/
+│   │   ├── simulate_live_ais.py
+│   │   ├── watch_ais_directory.py
+│   │   ├── clean_ais.py
+│   │   ├── import_ais.py
+│   │   ├── detect_anomalies.py
+│   │   ├── score_ais_ml.py
+│   │   ├── assess_hybrid_risk.py
+│   │   └── ...
+│   │
 │   ├── src/seaguard/
-│   │   ├── api/
 │   │   ├── ais/
+│   │   ├── api/
 │   │   ├── collision/
+│   │   ├── core/
 │   │   ├── db/
 │   │   ├── ingestion/
 │   │   ├── ml/
 │   │   ├── risk/
-│   │   └── ...
+│   │   └── visualization/
 │   │
-│   ├── scripts/
 │   └── tests/
 │
 ├── frontend/
+│   ├── public/
 │   └── src/
+│       ├── api/
+│       ├── components/
+│       └── utils/
 │
 ├── data/
-│   ├── incoming/
-│   ├── processed/
-│   └── ...
+│   └── processed/
 │
 ├── docs/
 │
-└── Docker / project configuration
+├── compose.yaml
+├── .env.example
+└── README.md
 ```
 
 ---
 
-# Database Model
-
-Important persisted entities include:
-
-```text
-vessels
-ais_messages
-anomaly_alerts
-risk_assessments
-collision_encounters
-import_jobs
-```
-
-AIS messages contain fields such as:
-
-```text
-MMSI
-timestamp
-latitude
-longitude
-SOG
-COG
-heading
-navigation status
-PostGIS position
-```
-
-PostGIS is used for geospatial persistence and spatial operations.
-
-Historical analytical records are intentionally retained even when they no longer represent the Current operational state.
-
----
-
-# API Overview
-
-SeaGuard exposes versioned endpoints under:
-
-```text
-/api/v1
-```
-
-Representative endpoints include:
-
-## Health / operational state
-
-```http
-GET /api/v1/health
-GET /api/v1/live/status
-```
-
-## Vessels / positions
-
-```http
-GET /api/v1/vessels
-GET /api/v1/vessels/{mmsi}
-GET /api/v1/vessels/{mmsi}/trajectory
-
-GET /api/v1/positions/recent
-```
-
-Current-mode position queries can use active-state parameters such as:
-
-```text
-active_only=true
-active_window_minutes=15
-```
-
-## Anomalies
-
-```http
-GET /api/v1/anomalies
-```
-
-Filtering supports concepts such as:
-
-- MMSI;
-- severity;
-- anomaly type;
-- time;
-- current active window.
-
-## Hybrid risk
-
-```http
-GET /api/v1/risk
-GET /api/v1/risk/summary
-GET /api/v1/risk/{mmsi}
-```
-
-Filtering supports:
-
-- MMSI;
-- risk level;
-- minimum ML percentile;
-- detector agreement;
-- time;
-- Current active window.
-
-## Collision intelligence
-
-```http
-GET /api/v1/collisions
-GET /api/v1/collisions/summary
-GET /api/v1/collisions/{mmsi}
-```
-
-The API distinguishes current encounters from historical persisted encounters.
-
-## Historical playback
-
-```http
-GET /api/v1/playback/bounds
-GET /api/v1/playback/snapshot
-```
-
----
-
-# Running Locally
-
-> The commands below reflect the current development workflow. Exact infrastructure startup may depend on the repository's Docker Compose configuration.
+# Running SeaGuard Locally
 
 ## Prerequisites
 
-Recommended local tools:
+You will need:
 
 - Git
-- Docker
-- Docker Compose
+- Docker + Docker Compose
 - Python 3.12
 - `uv`
 - Node.js
 - npm
 
-Clone the repository:
+---
+
+## 1. Clone the Repository
+
+Using SSH:
 
 ```bash
-git clone https://github.com/Evang2/seaguard-ai
+git clone git@github.com:Evang2/seaguard-ai.git
 cd seaguard-ai
 ```
 
-## Start infrastructure
+Or HTTPS:
 
-Start the PostgreSQL/PostGIS services defined by the project:
+```bash
+git clone https://github.com/Evang2/seaguard-ai.git
+cd seaguard-ai
+```
+
+---
+
+## 2. Configure the Environment
+
+Create the local environment file:
+
+```bash
+cp .env.example .env
+```
+
+The backend requires a PostgreSQL database URL.
+
+The frontend origin defaults to:
+
+```text
+http://localhost:5173
+```
+
+---
+
+## 3. Start PostgreSQL/PostGIS
 
 ```bash
 docker compose up -d
 ```
 
-Apply database migrations as required:
+---
+
+## 4. Install Backend Dependencies
 
 ```bash
 cd backend
+
+uv sync
+```
+
+Run database migrations:
+
+```bash
 uv run alembic upgrade head
 ```
 
-## Backend
+---
 
-From the backend directory:
+## 5. Start FastAPI
 
 ```bash
-cd backend
-uv sync
 uv run uvicorn seaguard.main:app --reload
 ```
 
-FastAPI documentation is available through the application's `/docs` route while the backend is running.
+Swagger documentation:
 
-## Frontend
+```text
+http://127.0.0.1:8000/docs
+```
+
+---
+
+## 6. Start Continuous AIS Ingestion
+
+In another terminal:
+
+```bash
+cd backend
+
+uv run python scripts/watch_ais_directory.py
+```
+
+The watcher monitors:
+
+```text
+../data/incoming
+```
+
+by default.
+
+---
+
+## 7. Start the Frontend
 
 In another terminal:
 
 ```bash
 cd frontend
+
 npm install
-npm run dev -- --force
+npm run dev
 ```
 
 ---
 
-# Testing Strategy
-
-Testing is a first-class part of SeaGuard's development workflow rather than a final cleanup step.
-
-The backend test suite is built with **pytest** and is used to verify both isolated analytical logic and end-to-end operational behaviour.
-
-Current test coverage includes areas such as:
-
-- AIS cleaning and normalization;
-- trajectory feature engineering;
-- deterministic anomaly detection;
-- database persistence;
-- ingestion orchestration;
-- post-import anomaly processing;
-- post-import ML and hybrid-risk processing;
-- post-import collision analysis;
-- Current-vs-Historical collision semantics;
-- live anomaly processing;
-- live hybrid-risk processing;
-- API behaviour;
-- regression checks for operational state.
-
-Several tests were added specifically while building the live intelligence pipeline, including coverage around:
-
-```text
-ingestion analytics
-live anomalies
-live hybrid risk
-live collisions
-current collision semantics
-```
-
-The purpose is not only to test individual functions, but also to protect the behaviour of the complete pipeline:
-
-```text
-AIS input
-   ↓
-ingestion
-   ↓
-feature engineering
-   ↓
-rules / ML / hybrid risk / collisions
-   ↓
-database persistence
-   ↓
-API responses
-```
-
-## Regression testing
-
-SeaGuard also uses regression testing for architectural behaviours that are easy to accidentally break.
-
-A major example is the distinction between:
-
-```text
-CURRENT
-```
-
-and:
-
-```text
-HISTORICAL
-```
-
-The Current dashboard must use:
-
-- active vessels only;
-- current collision encounters only;
-- risk assessments inside the active AIS window;
-- anomalies inside the active AIS window.
-
-Historical playback must continue to expose historical:
-
-- vessels;
-- anomalies;
-- hybrid-risk evidence;
-- collision encounters.
-
-This behaviour was explicitly tested while completing Milestone 10.
-
-For example, anomaly-window verification confirmed that the same persisted anomaly data behaves differently depending on the configured AIS watermark window:
-
-```text
-15-minute active window → 0 current anomalies
-31-minute active window → 5 matching anomalies
-```
-
-This demonstrated that Current-mode filtering is driven by the AIS watermark rather than by deleting or hiding historical data globally.
-
-## Backend quality gate
-
-Before completing a milestone or committing a major feature, the backend is checked with:
+## 8. Optionally Start the Live AIS Simulator
 
 ```bash
 cd backend
 
-uv run ruff format .
-uv run ruff check .
-uv run pytest -v
+uv run python scripts/simulate_live_ais.py \
+  ../data/processed/ais_sample/ais_sample_clean.csv \
+  --speed 60 \
+  --batch-seconds 300
 ```
-
-This verifies:
-
-- formatting;
-- linting;
-- Python correctness;
-- unit/integration regression coverage.
-
-## Frontend quality gate
-
-The frontend is validated with:
-
-```bash
-cd frontend
-
-npm run build
-npm run lint
-```
-
-This catches:
-
-- TypeScript errors;
-- invalid imports/exports;
-- broken API-client contracts;
-- build regressions;
-- lint violations.
-
-This became especially valuable during the Current-mode work, where a regression in `frontend/src/api/client.ts` was caught because the frontend build failed when risk API exports were accidentally removed.
-
-## Manual operational verification
-
-Automated tests are supplemented with focused manual verification of the running system.
-
-Typical acceptance checks include:
-
-```text
-Current dashboard
-├── active vessels only
-├── current collisions only
-├── current risk only
-└── current anomalies only
-
-Historical playback
-├── historical vessels
-├── historical anomalies
-├── historical risk
-└── historical collisions
-```
-
-API responses are also checked directly during development using `curl` so that backend behaviour can be validated independently of the React UI.
-
-This combination of:
-
-```text
-pytest
-+
-Ruff
-+
-TypeScript build
-+
-frontend linting
-+
-API verification
-+
-browser regression checks
-```
-
-is the project's current quality strategy.
-
-The goal is to keep SeaGuard reliable as the system grows from a portfolio project into a more sophisticated maritime intelligence platform.
 
 ---
 
-# Development Quality Checks
+# Development Quality Gates
 
 ## Backend
 
@@ -1212,6 +945,15 @@ uv run ruff check .
 uv run pytest -v
 ```
 
+The latest verified Milestone 10 + simulator development run completed with:
+
+```text
+131 passed
+1 skipped
+```
+
+---
+
 ## Frontend
 
 ```bash
@@ -1221,90 +963,126 @@ npm run build
 npm run lint
 ```
 
-A milestone is not considered complete until the relevant backend and frontend checks pass.
+SeaGuard uses regression tests for architecture-level behaviour such as:
+
+- Current vs Historical filtering
+- Trajectory feature isolation by vessel
+- Live-anomaly context handling
+- Stable ML scoring
+- Hybrid-risk persistence
+- Collision persistence
+- Collision Current semantics
+- Ingestion retries and SHA-256 content identity
+- Replay timestamp preservation
+- Synthetic MMSI isolation
 
 ---
 
-# Example Development Workflow
+# Important Design Decisions
 
-A typical SeaGuard development session is:
+## AIS Watermark Instead of Wall-Clock Time
+
+Current state is measured relative to the newest AIS observation in the database, not the server clock.
 
 ```text
-1. Start PostgreSQL/PostGIS
-2. Start FastAPI
-3. Start React frontend
-4. Start AIS directory watcher
-5. Place or generate AIS data in data/incoming/
-6. Watch ingestion complete
-7. Observe automatic analytics
-8. Inspect Current dashboard
-9. Use historical playback for historical investigation
-10. Run backend/frontend regression checks before committing
+watermark = MAX(AISMessage.timestamp)
+```
+
+This allows:
+
+```text
+live data
+delayed data
+replayed data
+synthetic data
+```
+
+to share one operational time model.
+
+---
+
+## Historical Data Is Retained
+
+Data does not disappear when it falls outside the Current window.
+
+Operational freshness and historical evidence are separate concepts.
+
+---
+
+## Stable ML Baseline
+
+The live Isolation Forest is not retrained on every small incoming batch.
+
+New observations are scored against a stable historical reference distribution.
+
+---
+
+## Explainability Over Opaque Scores
+
+Rule alerts expose:
+
+```text
+metric
+value
+threshold
+severity
+```
+
+Hybrid risk exposes:
+
+```text
+ML percentile
+rule evidence
+detector agreement
+risk reasons
+```
+
+Collision assessments expose:
+
+```text
+CPA
+TCPA
+separation
+relative speed
+closing speed
+reasons
 ```
 
 ---
 
-# Design Decisions
+## Polling Before Push Transport
 
-## 1. Keep historical records
+Current v1 uses approximately five-second frontend polling.
 
-SeaGuard does not delete historical anomaly, risk, or collision records merely because a vessel is no longer active.
-
-Operational state and historical evidence are separate concepts.
-
-## 2. Use an AIS watermark instead of wall-clock time
-
-Current mode is based on the latest AIS timestamp in the database rather than `datetime.now()`.
-
-This supports real, delayed, simulated, and historical feeds consistently.
-
-## 3. Do not retrain ML for every incoming file
-
-Live files can contain only one or a few observations.
-
-Refitting an unsupervised model on such small batches would produce unstable results.
-
-SeaGuard scores new data against a stable baseline instead.
-
-## 4. Keep import success separate from analytics success
-
-An analytics failure should not destroy valid AIS data that was already successfully ingested.
-
-## 5. Preserve explainability
-
-Rules expose thresholds and metric values.
-
-Hybrid risk exposes rule evidence, ML percentile, detector agreement, and reasons.
-
-## 6. Polling before WebSockets
-
-Five-second polling is sufficient for the current v1 architecture.
-
-WebSockets or SSE are deliberately deferred until push-based transport provides a clear operational benefit.
-
+WebSockets/SSE remain a later milestone rather than adding distributed real-time complexity before it is necessary.
 
 ---
 
-# Project Status
+## Modular Monolith Before Microservices
 
-## SeaGuard v1 operational platform
+SeaGuard currently keeps the backend in one deployable application while maintaining explicit domain boundaries.
 
-Milestones 0–10 are now treated as the first complete operational version of SeaGuard.
+This keeps development and testing manageable while leaving room for future service separation if scale eventually requires it.
+
+---
+
+# Project Roadmap
 
 | Milestone | Area | Status |
 |---|---|---|
 | 0 | Project foundation | ✅ Complete |
 | 1 | AIS ingestion and cleaning | ✅ Complete |
 | 2 | Rule-based anomaly detection | ✅ Complete |
-| 3 | Maritime persistence and API | ✅ Complete |
+| 3 | Maritime persistence and REST API | ✅ Complete |
 | 4 | Isolation Forest ML detection | ✅ Complete |
 | 5 | Hybrid investigation priority | ✅ Complete |
 | 6 | CPA/TCPA collision intelligence | ✅ Complete |
 | 7 | Historical AIS playback | ✅ Complete |
 | 8 | Continuous AIS ingestion | ✅ Complete |
 | 9 | Live operational dashboard | ✅ Complete |
-| 10 | Full live intelligence pipeline and Current/Historical semantics | ✅ Complete |
-| 11 | Behaviour and route intelligence | ⏳ Planned |
+| 10 | Full live intelligence pipeline + Current/Historical semantics | ✅ Complete |
+| — | Live AIS historical replay simulator | ✅ Complete |
+| 11 | Behaviour & Route Intelligence | ⏭ Next |
 | 12 | ML v2 | ⏳ Planned |
 | 13 | Geospatial maritime intelligence | ⏳ Planned |
 | 14 | Investigation workflow | ⏳ Planned |
@@ -1316,436 +1094,100 @@ Milestones 0–10 are now treated as the first complete operational version of S
 
 ---
 
-# What I Am Building Next
+# Next — Milestone 11: Behaviour & Route Intelligence
 
-SeaGuard is an ongoing project.
+Milestone 11 moves SeaGuard from isolated movement anomalies toward longer-term behaviour understanding.
 
-The current platform has the operational architecture required to ingest AIS data and automatically run anomaly, ML, hybrid-risk, and collision analysis.
+Planned areas include:
 
-The next work focuses on making the system more realistic to demonstrate and more sophisticated analytically.
+- Vessel behaviour profiles
+- Expected operating areas
+- Route/corridor learning
+- Route-deviation detection
+- Loitering detection
+- Unexpected stopping
+- Abnormal rendezvous behaviour
+- Behaviour-risk explanations
+- Stronger geographic context for vessel behaviour
 
----
+The goal is to answer not only:
 
-## Next Step — Live AIS Simulator
+> **“Is this AIS observation unusual?”**
 
-Before beginning the advanced behaviour models, the next planned development task is a **live AIS simulation harness**.
+but increasingly:
 
-The project currently has a real historical recording but does not depend on a commercial live AIS provider.
-
-The simulator will replay historical observations as timed incoming AIS data:
-
-```text
-historical AIS recording
-          │
-          ▼
-simulation engine
-          │
-          ▼
-timestamp remapping
-          │
-          ▼
-small timed AIS batches
-          │
-          ▼
-data/incoming/
-          │
-          ▼
-existing SeaGuard ingestion pipeline
-          │
-          ▼
-rules + ML + hybrid risk + CPA/TCPA
-          │
-          ▼
-LIVE dashboard
-```
-
-### Simulator goals
-
-The simulator is planned to support:
-
-- replaying the real historical vessel recording as a pseudo-live feed;
-- remapping historical timestamps onto the current simulation timeline;
-- preserving relative time intervals between AIS observations;
-- configurable replay speed;
-- configurable batch size;
-- deterministic development/demo runs;
-- clean shutdown;
-- safe file naming and ingestion identity;
-- controlled synthetic scenarios;
-- automatic use of the existing ingestion watcher.
-
-This will allow SeaGuard to demonstrate real operational behaviour without pretending that a static historical file is a genuine live AIS feed.
+> **“Is this vessel behaving differently from how this vessel, vessel class, or route normally behaves?”**
 
 ---
 
-## Future Real AIS Integration
-
-The longer-term ingestion design will make the AIS source replaceable.
-
-Conceptually:
-
-```text
-CSV directory source ─────┐
-                          │
-historical simulator ─────┼────► normalized AIS observations
-                          │
-synthetic generator ──────┤
-                          │
-real AIS provider ────────┘
-                                   │
-                                   ▼
-                            SeaGuard pipeline
-```
-
-Possible source adapters could eventually include:
-
-```text
-CsvDirectorySource
-HistoricalReplaySource
-SyntheticAISSource
-LiveAISProviderSource
-```
-
-The analytical pipeline should not need to know which source produced an observation.
-
----
-
-# Milestone 11 — Behaviour and Route Intelligence
-
-This is the next major analytical milestone.
-
-The goal is to move beyond isolated movement anomalies and model **how vessels normally behave over time**.
-
-Planned work includes:
-
-## Vessel behaviour profiles
-
-Learn typical behaviour by vessel and/or vessel class, including:
-
-- typical speed;
-- typical operating areas;
-- typical routes;
-- typical reporting patterns;
-- typical ports;
-- typical anchorages.
-
-## Route deviation detection
-
-Detect vessels departing significantly from expected or previously observed movement corridors.
-
-## Loitering detection
-
-Identify vessels remaining unusually long inside a small geographic area.
-
-## Unexpected stopping
-
-Detect stationary behaviour outside expected locations such as:
-
-- ports;
-- anchorages;
-- known waiting areas.
-
-## Abnormal rendezvous behaviour
-
-Identify unusual close interactions between vessels.
-
-## Behaviour-risk explanations
-
-Explain *why* current behaviour differs from expected patterns rather than providing only an anomaly score.
-
----
-
-# Milestone 12 — ML v2
-
-The second ML phase will move beyond the current Isolation Forest runtime.
-
-Planned work includes:
-
-## Persistent model artifacts
-
-Move from process-start fitting toward:
-
-```text
-train
-  ↓
-version
-  ↓
-persist
-  ↓
-load
-  ↓
-score
-```
-
-## Model metadata
-
-Track information such as:
-
-```text
-model version
-training timestamp
-training dataset
-feature set
-hyperparameters
-evaluation information
-```
-
-## Controlled retraining
-
-Add an explicit retraining workflow rather than accidental or implicit retraining during ingestion.
-
-## Vessel-class-aware modelling
-
-Different vessel classes have different normal behaviour.
-
-Future models should account for vessel categories such as:
-
-- cargo;
-- tanker;
-- tug;
-- passenger;
-- fishing;
-- other classes.
-
-## ML evaluation dashboard
-
-Compare over time:
-
-```text
-deterministic rules
-vs
-ML
-vs
-hybrid assessment
-```
-
----
-
-# Milestone 13 — Geospatial Maritime Intelligence
-
-Planned geospatial intelligence includes:
-
-- ports;
-- anchorage zones;
-- shipping lanes;
-- restricted areas;
-- operator-defined geofences;
-- geographic context for anomaly interpretation.
-
-For example:
-
-```text
-rapid course change in open water
-```
-
-should not necessarily carry the same context as:
-
-```text
-rapid course change in a congested harbour
-```
-
----
-
-# Milestone 14 — Investigation Workflow
-
-The long-term goal is for SeaGuard to become an analyst-oriented investigation tool rather than only a detection dashboard.
-
-Planned capabilities include:
-
-## Alert state
-
-```text
-new
-reviewing
-resolved
-dismissed
-```
-
-## Analyst notes
-
-Attach human investigation notes to:
-
-- vessels;
-- anomaly events;
-- risk observations;
-- collision encounters.
-
-## Cases
-
-Group multiple pieces of evidence into a single investigation:
-
-```text
-vessel
-+
-anomalies
-+
-risk observations
-+
-collision encounters
-+
-notes
-```
-
-## Event correlation
-
-Correlate future intelligence such as:
-
-```text
-route anomaly
-+
-ML anomaly
-+
-collision risk
-+
-geofence event
-```
-
----
-
-# Milestone 15 — Authentication and RBAC
-
-Authentication is intentionally deferred until the core intelligence platform is mature.
-
-Planned roles may include:
-
-```text
-viewer
-analyst
-administrator
-```
-
-Potential permissions will control:
-
-- investigation updates;
-- notes;
-- case management;
-- administrative functions;
-- model operations.
-
----
-
-# Milestone 16 — True Real-Time Transport
-
-Current five-second polling is sufficient for SeaGuard v1.
-
-Later versions may add WebSockets or Server-Sent Events for:
-
-- vessel-position updates;
-- anomaly events;
-- hybrid-risk changes;
-- collision encounters;
-- ingestion-status events.
-
-The frontend can then move toward incremental state updates rather than refreshing the whole current fleet.
-
----
-
-# Milestone 17 — Production Hardening
-
-Planned production work includes:
-
-- structured logging;
-- metrics;
-- database/index review;
-- API latency monitoring;
-- ingestion metrics;
-- analytics-duration metrics;
-- ML scoring metrics;
-- collision-engine metrics;
-- error monitoring;
-- query optimization;
-- improved health checks;
-- background-job architecture if ingestion volume requires it.
-
----
-
-# Milestone 18 — Deployment
-
-Planned deployment work includes:
-
-- production Docker configuration;
-- backend hosting;
-- PostgreSQL/PostGIS hosting;
-- frontend hosting;
-- HTTPS;
-- domain configuration;
-- environment/secrets management.
-
----
-
-# Milestone 19 — Product and Portfolio Polish
-
-The final portfolio phase will include:
-
-- refined README and technical documentation;
-- architecture diagrams;
-- polished screenshots;
-- demo video;
-- one-command demo environment;
-- demo dataset;
-- documented ML methodology;
-- documented CPA/TCPA methodology;
-- documented live-ingestion architecture;
-- CV/portfolio project summary.
-
-This README is part of that ongoing documentation effort and will continue to evolve with the project.
+# Future Work
+
+Later milestones are planned to add:
+
+- Persistent/versioned ML model artifacts
+- Controlled model retraining
+- Vessel-class-aware models
+- Ports and anchorages
+- Shipping lanes
+- Restricted zones
+- Geofences
+- Investigation cases
+- Analyst notes
+- Authentication
+- Role-based access control
+- WebSockets or Server-Sent Events
+- Production metrics
+- Structured logging
+- Monitoring
+- Cloud deployment
+- CI/CD
+- Final demo and portfolio polish
+- Replaceable real AIS-provider adapters
+
+A commercial real-time AIS provider is **not currently connected**.
+
+The existing replay simulator is intentionally used for development and demonstration without representing historical data as a genuine live commercial feed.
 
 ---
 
 # Disclaimer
 
-SeaGuard AI is currently a development and portfolio project.
+SeaGuard AI is currently a development, research, and portfolio project.
 
-Its anomaly scores, hybrid investigation priorities, and CPA/TCPA assessments are intended for experimentation, software engineering, and decision-support research.
+Its anomaly scores, hybrid investigation priorities, and CPA/TCPA assessments are intended for software engineering, experimentation, and decision-support research.
 
 They must not be interpreted as:
 
-- proof of wrongdoing;
-- probability that a vessel is dangerous;
-- an official navigational warning;
-- a COLREGS determination;
-- a substitute for certified maritime navigation or safety systems.
+- Proof of wrongdoing
+- Probability that a vessel is dangerous
+- An official navigational warning
+- A COLREGS determination
+- A substitute for certified maritime navigation or safety systems
 
 ---
 
-# Ongoing Development
+# Project Goal
 
-SeaGuard is actively evolving.
-
-The current v1 platform establishes the complete operational foundation:
+SeaGuard is being developed as an end-to-end maritime intelligence system:
 
 ```text
-ingestion
-  ↓
-trajectory intelligence
-  ↓
-rule anomalies
-  ↓
-ML anomalies
-  ↓
-hybrid investigation priority
-  ↓
-collision intelligence
-  ↓
-persistent API
-  ↓
-Current + Historical dashboard
+AIS data
+   ↓
+Reliable ingestion
+   ↓
+Trajectory intelligence
+   ↓
+Rules + ML
+   ↓
+Hybrid investigation priority
+   ↓
+Collision intelligence
+   ↓
+Persistent operational API
+   ↓
+Current + Historical analyst dashboard
+   ↓
+Behaviour & Route Intelligence
 ```
 
-The next phase expands this foundation toward:
-
-```text
-live simulation
-      ↓
-behaviour profiles
-      ↓
-route intelligence
-      ↓
-geospatial context
-      ↓
-analyst workflow
-      ↓
-production deployment
-```
-
-The objective is to progressively turn SeaGuard from an AIS analytics project into a more complete **maritime intelligence and investigation platform**.
+The project is intended to demonstrate how **software engineering, geospatial data, machine learning, explainable analytics, and maritime domain logic** can be combined into one coherent operational platform.
