@@ -1,6 +1,16 @@
 # SeaGuard AI
 
-> **AI-assisted maritime intelligence platform for AIS vessel monitoring, explainable anomaly detection, hybrid investigation prioritization, CPA/TCPA collision intelligence, historical playback, and continuous operational processing.**
+SeaGuard helps an analyst decide which vessels to investigate first. It turns Automatic Identification System (AIS) position reports into tracks, flags unusual movements and estimates when two vessels will come closest.
+
+The reference recording covers **212 vessels and approximately 12,334 position reports** in New York Harbor on June 14, 2024. The replay simulator lets you watch that traffic unfold at an accelerated pace.
+
+[Run locally](#running-seaguard-locally) · [Explore the architecture](#system-architecture) · [Review the tests](#development-quality-gates)
+
+## Code walkthrough
+
+- **How does a recording become a live feed?** The [replay module](backend/src/seaguard/ingestion/replay.py) groups observations into batches, shifts timestamps and maps vessel identifiers to synthetic ones.
+- **How close will two ships get?** The [geometry calculations](backend/src/seaguard/collision/geometry.py) estimate the closest point of approach and the time until it occurs. The [encounter engine](backend/src/seaguard/collision/engine.py) applies risk thresholds to candidate pairs.
+- **Which alerts should an analyst review first?** [Hybrid investigation priority](#6-hybrid-investigation-priority) explains how movement rules and Isolation Forest scores contribute to the ranking.
 
 **Status:** Active development  
 **Current platform:** Milestones 0–10 complete  
